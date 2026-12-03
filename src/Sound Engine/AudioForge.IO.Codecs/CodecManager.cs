@@ -29,6 +29,7 @@ public static class CodecManager
         RegisterCodec(new AacCodec());
         RegisterCodec(new WmaCodec());
         RegisterCodec(new AlacCodec());
+        RegisterCodec(new OpusCodec());
     }
 
     /// <summary>
