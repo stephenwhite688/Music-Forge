@@ -23,6 +23,16 @@ public static class RadioStream
         public required IcyStream.OpenedStream Connection { get; init; }
         public required string CodecName { get; init; }
 
+        /// <summary>
+        /// Raised on the decoder's thread each time the station sends a new
+        /// ICY metadata block (song title, stream URL, extra station fields).
+        /// Only fires when the server provides <c>icy-metaint</c>.
+        /// </summary>
+        public event EventHandler<IcyStream.StreamMetadata>? MetadataChanged;
+
+        internal void RaiseMetadata(IcyStream.StreamMetadata metadata) =>
+            MetadataChanged?.Invoke(this, metadata);
+
         public void Dispose()
         {
             Audio.Dispose();
@@ -72,13 +82,15 @@ public static class RadioStream
                     break;
             }
 
-            return new OpenedRadio
+            var opened = new OpenedRadio
             {
                 Audio = audio,
                 Info = conn.Info,
                 Connection = conn,
                 CodecName = codecName,
             };
+            conn.MetadataReceived += (_, m) => opened.RaiseMetadata(m);
+            return opened;
 
             // ffmpeg backend (handles every container + ICY itself), with
             // Media Foundation as last resort when ffmpeg.exe is absent.

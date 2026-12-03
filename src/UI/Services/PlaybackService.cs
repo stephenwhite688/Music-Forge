@@ -3,6 +3,7 @@ using AudioForge.Engine;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using MusicForge.UI.Shared;
@@ -27,10 +28,18 @@ public sealed class PlaybackService : IDisposable
     private string? _stationUrl;
     private bool _stationUnavailable; // looping the "station not available" clip
     private AudioForge.Streaming.RadioStream.OpenedRadio? _radio;
+    private string? _songTitle;
+    private AudioForge.Streaming.IcyStream.StreamMetadata? _streamMeta;
+    private string? _metaSignature;
+    private string? _streamCodec;
+    private string? _stationLogoUrl;
     private bool _disposed;
 
     /// <summary>Raised on the UI thread when the current track changes.</summary>
     public event EventHandler? TrackChanged;
+
+    /// <summary>Raised on the UI thread when ICY stream metadata (song title etc.) updates.</summary>
+    public event EventHandler? StationMetadataChanged;
 
     /// <summary>Raised on the UI thread ~4x/sec while playing (position updates).</summary>
     public event EventHandler? PositionChanged;
@@ -72,6 +81,14 @@ public sealed class PlaybackService : IDisposable
     public string? CurrentStationUrl => _stationUrl;
     /// <summary>True while a radio station (not a file) is loaded.</summary>
     public bool IsStationPlaying => _stationName is not null;
+    /// <summary>Latest song/show title advertised by the stream's ICY metadata, if any.</summary>
+    public string? CurrentSongTitle => _songTitle;
+    /// <summary>Full latest ICY metadata block - every field the station sent.</summary>
+    public AudioForge.Streaming.IcyStream.StreamMetadata? CurrentStreamMetadata => _streamMeta;
+    /// <summary>Codec/backend decoding the current station stream.</summary>
+    public string? CurrentStreamCodec => _streamCodec;
+    /// <summary>Station logo URL from the radio directory, if known.</summary>
+    public string? CurrentStationLogoUrl => _stationLogoUrl;
     public TimeSpan Position => _player.Position;
     public TimeSpan Duration => _player.Duration;
     public int QueueCount => _queue.Count;
@@ -137,6 +154,13 @@ public sealed class PlaybackService : IDisposable
         _stationUnavailable = false;
         _queue.Clear();
         _index = -1;
+        _songTitle = null;
+        _streamMeta = null;
+        _metaSignature = null;
+        _streamCodec = null;
+        _stationLogoUrl = null;
+        _radio?.Dispose();
+        _radio = null;
         try
         {
             // Engine-native decode first: MP3 via NLayer, AAC/AAC+/everything
@@ -144,6 +168,9 @@ public sealed class PlaybackService : IDisposable
             // fallback for formats neither covers.
             var radio = await AudioForge.Streaming.RadioStream.OpenAsync(streamUrl);
             _radio = radio;
+            _streamCodec = radio.CodecName;
+            _stationLogoUrl = new RadioRepository().GetStationLogoUrl(stationId, streamUrl);
+            radio.MetadataChanged += OnRadioMetadata;
             Log($"STATION codec={radio.CodecName} stream-station='{radio.Info.Name}'");
             _player.PlayAudioStream(radio.Audio, nodes: MeterService.Instance.Chain());
             if (stationId > 0)
@@ -189,6 +216,11 @@ public sealed class PlaybackService : IDisposable
         _stationUnavailable = false;
         _queue.Clear();
         _index = -1;
+        _songTitle = null;
+        _streamMeta = null;
+        _metaSignature = null;
+        _streamCodec = null;
+        _stationLogoUrl = null;
         try
         {
             var path = new Uri(url).AbsolutePath;
@@ -201,6 +233,9 @@ public sealed class PlaybackService : IDisposable
             {
                 var radio = await AudioForge.Streaming.RadioStream.OpenAsync(url);
                 _radio = radio;
+                _streamCodec = radio.CodecName;
+                _stationLogoUrl = new RadioRepository().GetStationLogoUrl(0, url);
+                radio.MetadataChanged += OnRadioMetadata;
                 _player.PlayAudioStream(radio.Audio, nodes: MeterService.Instance.Chain());
                 if (!string.IsNullOrEmpty(_stationName))
                     TrackChanged?.Invoke(this, EventArgs.Empty);
@@ -229,6 +264,10 @@ public sealed class PlaybackService : IDisposable
         _stationUnavailable = true;
         _stationName = "Station not available";
         _stationUrl = null;
+        _songTitle = null;
+        _streamMeta = null;
+        _streamCodec = null;
+        _stationLogoUrl = null;
         _queue.Clear();
         _index = -1;
         try
@@ -428,6 +467,28 @@ public sealed class PlaybackService : IDisposable
         });
     }
 
+    /// <summary>Engine-thread callback: marshals an ICY metadata block to the UI thread.</summary>
+    private void OnRadioMetadata(object? sender, AudioForge.Streaming.IcyStream.StreamMetadata meta)
+    {
+        if (_uiContext is not null) _uiContext.Post(_ => ApplyStreamMetadata(meta), null);
+        else ApplyStreamMetadata(meta);
+    }
+
+    private void ApplyStreamMetadata(AudioForge.Streaming.IcyStream.StreamMetadata meta)
+    {
+        // Stations resend the same block every metaint interval - only surface changes.
+        var signature = (meta.Title ?? "") + "" + (meta.Url ?? "") + "" +
+            string.Join("", meta.Fields
+                .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(kv => kv.Key + "=" + kv.Value));
+        if (signature == _metaSignature) return;
+        _metaSignature = signature;
+        _songTitle = meta.Title;
+        _streamMeta = meta;
+        Log($"STATION META codec={_streamCodec} title='{meta.Title ?? ""}' fields=[{string.Join(",", meta.Fields.Keys)}]");
+        StationMetadataChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     private void StopInternal()
     {
         _player.Stop();
@@ -438,6 +499,11 @@ public sealed class PlaybackService : IDisposable
         _stationName = null;
         _stationUrl = null;
         _stationUnavailable = false;
+        _songTitle = null;
+        _streamMeta = null;
+        _metaSignature = null;
+        _streamCodec = null;
+        _stationLogoUrl = null;
     }
 
     public void Dispose()

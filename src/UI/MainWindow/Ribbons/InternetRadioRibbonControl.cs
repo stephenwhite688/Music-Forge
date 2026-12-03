@@ -4,6 +4,8 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -250,6 +252,23 @@ public partial class InternetRadioRibbonControl : RibbonStripControl
         return group;
     }
 
+    /// <summary>Human-readable dump of the latest ICY metadata block (all fields the station sent).</summary>
+    private static string DescribeStreamMetadata(PlaybackService playback)
+    {
+        var meta = playback.CurrentStreamMetadata;
+        if (meta is null) return "";
+        var sb = new StringBuilder();
+        sb.AppendLine($"Now playing: {meta.Title ?? "-"}");
+        if (meta.Url is { Length: > 0 } url) sb.AppendLine($"Stream link: {url}");
+        // Anything beyond the standard pair - news tickers, genre, request
+        // lines, whatever the station tucks into the block.
+        foreach (var kv in meta.Fields.Where(f =>
+                     !f.Key.Equals("StreamTitle", StringComparison.OrdinalIgnoreCase) &&
+                     !f.Key.Equals("StreamUrl", StringComparison.OrdinalIgnoreCase)))
+            sb.AppendLine($"{kv.Key}: {kv.Value}");
+        return sb.ToString();
+    }
+
     private void ShowStreamInfo()
     {
         var playback = PlaybackService.Instance;
@@ -259,20 +278,28 @@ public partial class InternetRadioRibbonControl : RibbonStripControl
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        AppMessageBox.Show(
-            $"Station: {playback.CurrentTrackName}\nStream URL: {playback.CurrentStationUrl}\n" +
-            $"Sample rate: {(playback.IsPlaying ? "(live)" : "-")}",
-            "Stream Information", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        var sb = new StringBuilder();
+        sb.AppendLine($"Station: {playback.CurrentTrackName}");
+        sb.AppendLine($"Stream URL: {playback.CurrentStationUrl}");
+        if (playback.CurrentStreamCodec is { Length: > 0 } codec)
+            sb.AppendLine($"Codec: {codec}");
+        if (DescribeStreamMetadata(playback) is { Length: > 0 } meta)
+            sb.Append(meta);
+        AppMessageBox.Show(sb.ToString().TrimEnd(), "Stream Information",
+            MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     private void ShowCurrentTrack()
     {
         var playback = PlaybackService.Instance;
-        AppMessageBox.Show(
-            playback.IsPlaying || playback.IsPaused
-                ? $"Now playing: {playback.CurrentTrackName}"
-                : "Nothing is playing.",
-            "Current Track", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        var sb = new StringBuilder();
+        sb.AppendLine(playback.IsPlaying || playback.IsPaused
+            ? $"Now playing: {playback.CurrentTrackName}"
+            : "Nothing is playing.");
+        if (DescribeStreamMetadata(playback) is { Length: > 0 } meta)
+            sb.Append(meta);
+        AppMessageBox.Show(sb.ToString().TrimEnd(), "Current Track",
+            MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     private void ShowReliability()

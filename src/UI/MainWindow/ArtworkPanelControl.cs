@@ -1,8 +1,11 @@
 using MusicForge.UI.Services;
 using System;
+using System.Collections.Concurrent;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace MusicForge.UI.MainWindow;
@@ -66,10 +69,18 @@ public sealed class ArtworkPanelControl : UserControl
     /// <summary>Hides the pane.</summary>
     public void HidePanel() => Visible = false;
 
-    /// <summary>Loads embedded artwork for the currently playing track.</summary>
+    /// <summary>Loads artwork for the currently playing track or station.</summary>
     public void RefreshArtwork()
     {
-        string? path = PlaybackService.Instance.CurrentTrackPath;
+        var playback = PlaybackService.Instance;
+        if (playback.IsStationPlaying)
+        {
+            _label.Text = playback.CurrentTrackName;
+            LoadStationLogo(playback.CurrentStationLogoUrl);
+            return;
+        }
+
+        string? path = playback.CurrentTrackPath;
         if (path is null)
         {
             _artwork.Image = null;
@@ -97,5 +108,59 @@ public sealed class ArtworkPanelControl : UserControl
         _imageStream?.Dispose();
         _imageStream = null;
         _label.Text = "No embedded artwork";
+    }
+
+    /// <summary>Downloads and shows the station logo (radio-browser favicon) asynchronously.</summary>
+    private async void LoadStationLogo(string? logoUrl)
+    {
+        _artwork.Image = null;
+        _imageStream?.Dispose();
+        _imageStream = null;
+        if (logoUrl is not { Length: > 0 })
+        {
+            _label.Text = "No station logo";
+            return;
+        }
+        _label.Text = "Loading station logo...";
+        try
+        {
+            var bytes = await StationLogoCache.GetAsync(logoUrl);
+            // Station may have changed while the download was in flight.
+            if (bytes is null || PlaybackService.Instance.CurrentStationLogoUrl != logoUrl)
+            {
+                if (PlaybackService.Instance.IsStationPlaying)
+                    _label.Text = PlaybackService.Instance.CurrentTrackName;
+                return;
+            }
+            _imageStream = new MemoryStream(bytes);
+            _artwork.Image = Image.FromStream(_imageStream);
+            _label.Text = PlaybackService.Instance.CurrentTrackName;
+        }
+        catch
+        {
+            _artwork.Image = null;
+            _label.Text = "No station logo";
+        }
+    }
+}
+
+/// <summary>Session cache for station logo downloads (radio-browser favicons).</summary>
+internal static class StationLogoCache
+{
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
+    private static readonly ConcurrentDictionary<string, byte[]?> Cache = new(StringComparer.OrdinalIgnoreCase);
+
+    public static async Task<byte[]?> GetAsync(string url)
+    {
+        if (Cache.TryGetValue(url, out var cached)) return cached;
+        byte[]? data = null;
+        try
+        {
+            data = await Http.GetByteArrayAsync(url);
+            if (data.Length > 512 * 1024) data = null; // sanity cap - these are favicons
+        }
+        catch { }
+        Cache[url] = data;
+        return data;
     }
 }

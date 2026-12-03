@@ -336,6 +336,25 @@ public sealed class RadioRepository
         return result;
     }
 
+    /// <summary>Station logo URL by directory Id, falling back to stream URL match.</summary>
+    public string? GetStationLogoUrl(int stationId, string? streamUrl)
+    {
+        using var connection = MusicForgeDatabase.Instance.OpenConnection();
+        using var cmd = connection.CreateCommand();
+        if (stationId > 0)
+        {
+            cmd.CommandText = "SELECT LogoUrl FROM Stations WHERE Id = $id LIMIT 1;";
+            cmd.Parameters.AddWithValue("$id", stationId);
+        }
+        else if (!string.IsNullOrEmpty(streamUrl))
+        {
+            cmd.CommandText = "SELECT LogoUrl FROM Stations WHERE StreamUrl = $url LIMIT 1;";
+            cmd.Parameters.AddWithValue("$url", streamUrl);
+        }
+        else return null;
+        return cmd.ExecuteScalar() is string s && s.Length > 0 ? s : null;
+    }
+
     public int StationCount()
     {
         using var connection = MusicForgeDatabase.Instance.OpenConnection();

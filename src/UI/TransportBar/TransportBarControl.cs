@@ -52,15 +52,27 @@ public partial class TransportBarControl : UserControl
         playback.TrackChanged += Playback_TrackChanged;
         playback.PositionChanged += Playback_PositionChanged;
         playback.PlaybackStopped += Playback_Stopped;
+        playback.StationMetadataChanged += (s, e) => UpdateTrackName();
 
         ThemeManager.ThemeChanged += ApplyTheme;
         ApplyTheme();
     }
 
+    /// <summary>Station name plus live song title when the stream provides one.</summary>
+    private static string TrackDisplayName()
+    {
+        var p = PlaybackService.Instance;
+        return p.IsStationPlaying && p.CurrentSongTitle is { Length: > 0 } title
+            ? $"{p.CurrentTrackName} — {title}"
+            : p.CurrentTrackName;
+    }
+
+    private void UpdateTrackName() => trackInfoControl.TrackName = TrackDisplayName();
+
     private void Playback_TrackChanged(object? sender, EventArgs e)
     {
         var playback = PlaybackService.Instance;
-        trackInfoControl.TrackName = playback.CurrentTrackName;
+        UpdateTrackName();
         totalTimeControl.TotalTime = FormatTime(playback.Duration);
         currentTimeControl.CurrentTime = "00:00";
     }
@@ -95,7 +107,7 @@ public partial class TransportBarControl : UserControl
     {
         _busy = false;
         var playback = PlaybackService.Instance;
-        trackInfoControl.TrackName = playback.CurrentTrackName;
+        UpdateTrackName();
         totalTimeControl.TotalTime = FormatTime(playback.Duration);
         currentTimeControl.CurrentTime = playback.IsPlaying || playback.IsPaused
             ? FormatTime(playback.Position) : "00:00";
