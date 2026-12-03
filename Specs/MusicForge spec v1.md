@@ -83,9 +83,9 @@ skin over the Windows media library.
 
 ## 6. Versioning
 
-- App version: `1.0.0` (installer `AppVersion`)
-- GitHub release: `v1.0.0` — installer asset replaced in place for the
-  December engine/metadata build; bump version for next distinct release
+- App version: `1.1.0` (installer `AppVersion`)
+- GitHub release: `v1.1.0` — engine-native radio decode (NLayer/FAAD2/ffmpeg),
+  ICY stream metadata, station logos; `v1.0.0` was the initial public build
 - Engine revision: canonical `fc65491` (vendored byte-identical)
 
 ## 7. Related specs

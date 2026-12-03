@@ -9,6 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>MusicForge.UI</RootNamespace>
     <AssemblyName>MusicForge</AssemblyName>
+    <Version>1.1.0</Version>
     <ApplicationIcon>Assets\Main\musicforge.ico</ApplicationIcon>
   </PropertyGroup>
 
