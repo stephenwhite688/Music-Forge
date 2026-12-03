@@ -30,6 +30,10 @@ public static class CodecManager
         RegisterCodec(new WmaCodec());
         RegisterCodec(new AlacCodec());
         RegisterCodec(new OpusCodec());
+        RegisterCodec(new WavPackCodec());
+        RegisterCodec(new MusepackCodec());
+        RegisterCodec(new TtaCodec());
+        RegisterCodec(new ApeCodec());
     }
 
     /// <summary>
