@@ -33,6 +33,8 @@ public sealed class PlaybackService : IDisposable
     private string? _metaSignature;
     private string? _streamCodec;
     private string? _stationLogoUrl;
+    private int _stationId;
+    private AudioForge.Streaming.IcyStream.StationInfo? _stationInfo;
     private bool _disposed;
 
     /// <summary>Raised on the UI thread when the current track changes.</summary>
@@ -89,6 +91,10 @@ public sealed class PlaybackService : IDisposable
     public string? CurrentStreamCodec => _streamCodec;
     /// <summary>Station logo URL from the radio directory, if known.</summary>
     public string? CurrentStationLogoUrl => _stationLogoUrl;
+    /// <summary>Directory Id of the playing station (0 = not in directory / file playback).</summary>
+    public int CurrentStationId => _stationId;
+    /// <summary>ICY station headers for the current stream (genre, content type, metaint...), if any.</summary>
+    public AudioForge.Streaming.IcyStream.StationInfo? CurrentStationInfo => _stationInfo;
     public TimeSpan Position => _player.Position;
     public TimeSpan Duration => _player.Duration;
     public int QueueCount => _queue.Count;
@@ -159,6 +165,8 @@ public sealed class PlaybackService : IDisposable
         _metaSignature = null;
         _streamCodec = null;
         _stationLogoUrl = null;
+        _stationId = stationId;
+        _stationInfo = null;
         var previousRadio = _radio; // disposed only after the new stream is playing
         _radio = null;
         try
@@ -169,9 +177,10 @@ public sealed class PlaybackService : IDisposable
             var radio = await AudioForge.Streaming.RadioStream.OpenAsync(streamUrl);
             _radio = radio;
             _streamCodec = radio.CodecName;
+            _stationInfo = radio.Info;
             _stationLogoUrl = new RadioRepository().GetStationLogoUrl(stationId, streamUrl);
             radio.MetadataChanged += OnRadioMetadata;
-            Log($"STATION codec={radio.CodecName} stream-station='{radio.Info.Name}'");
+            Log($"STATION codec={radio.CodecName} metaint={radio.Info.MetadataInterval} station='{radio.Info.Name}'");
             _player.PlayAudioStream(radio.Audio, nodes: MeterService.Instance.Chain());
             previousRadio?.Dispose(); // safe now - player owns the new stream
             if (stationId > 0)
@@ -223,6 +232,8 @@ public sealed class PlaybackService : IDisposable
         _metaSignature = null;
         _streamCodec = null;
         _stationLogoUrl = null;
+        _stationId = 0;
+        _stationInfo = null;
         var previousRadio = _radio;
         _radio = null;
         try
@@ -238,6 +249,7 @@ public sealed class PlaybackService : IDisposable
                 var radio = await AudioForge.Streaming.RadioStream.OpenAsync(url);
                 _radio = radio;
                 _streamCodec = radio.CodecName;
+                _stationInfo = radio.Info;
                 _stationLogoUrl = new RadioRepository().GetStationLogoUrl(0, url);
                 radio.MetadataChanged += OnRadioMetadata;
                 _player.PlayAudioStream(radio.Audio, nodes: MeterService.Instance.Chain());
@@ -275,6 +287,8 @@ public sealed class PlaybackService : IDisposable
         _streamMeta = null;
         _streamCodec = null;
         _stationLogoUrl = null;
+        _stationId = 0;
+        _stationInfo = null;
         _queue.Clear();
         _index = -1;
         try
@@ -511,6 +525,8 @@ public sealed class PlaybackService : IDisposable
         _metaSignature = null;
         _streamCodec = null;
         _stationLogoUrl = null;
+        _stationId = 0;
+        _stationInfo = null;
     }
 
     public void Dispose()

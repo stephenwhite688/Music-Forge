@@ -240,7 +240,7 @@ public partial class InternetRadioRibbonControl : RibbonStripControl
     private RibbonGroupPanel BuildInformationGroup()
     {
         var menu = new ContextMenuStrip();
-        AddMenuItem(menu, "Station Information", () => _radioBrowser.ShowStationProperties());
+        AddMenuItem(menu, "Station Information", ShowPlayingStationInfo);
         AddMenuItem(menu, "Stream Information", ShowStreamInfo);
         AddMenuItem(menu, "Current Track", ShowCurrentTrack);
         menu.Items.Add(new ToolStripSeparator());
@@ -258,7 +258,7 @@ public partial class InternetRadioRibbonControl : RibbonStripControl
         var meta = playback.CurrentStreamMetadata;
         if (meta is null) return "";
         var sb = new StringBuilder();
-        sb.AppendLine($"Now playing: {meta.Title ?? "-"}");
+        sb.AppendLine($"Track: {meta.Title ?? "-"}");
         if (meta.Url is { Length: > 0 } url) sb.AppendLine($"Stream link: {url}");
         // Anything beyond the standard pair - news tickers, genre, request
         // lines, whatever the station tucks into the block.
@@ -269,6 +269,33 @@ public partial class InternetRadioRibbonControl : RibbonStripControl
         return sb.ToString();
     }
 
+    /// <summary>Directory info for the station actually playing (not the list selection).</summary>
+    private void ShowPlayingStationInfo()
+    {
+        var playback = PlaybackService.Instance;
+        if (!playback.IsStationPlaying)
+        {
+            AppMessageBox.Show("No station is playing.", "Internet Radio",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        var s = _radio.FindPlayingStation(playback.CurrentStationId, playback.CurrentStationUrl);
+        if (s is null)
+        {
+            AppMessageBox.Show(
+                $"Station: {playback.CurrentTrackName}\nStream: {playback.CurrentStationUrl}\n\n" +
+                "Not in the radio directory - no catalog data available.",
+                "Station Information", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        AppMessageBox.Show(
+            $"Name: {s.Name}\nCountry: {s.Country} ({s.CountryCode})\nContinent: {s.Continent}\n" +
+            $"Language: {s.Language}\nGenre tags: {s.GenreTags}\nCodec: {s.Codec}  Bitrate: {s.Bitrate}\n" +
+            $"Votes: {s.Votes:N0}\nStream: {s.StreamUrl}\nHomepage: {s.HomepageUrl ?? "-"}",
+            "Station Information", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    /// <summary>Technical details of the live connection: codec, ICY headers, metadata cadence.</summary>
     private void ShowStreamInfo()
     {
         var playback = PlaybackService.Instance;
@@ -283,8 +310,14 @@ public partial class InternetRadioRibbonControl : RibbonStripControl
         sb.AppendLine($"Stream URL: {playback.CurrentStationUrl}");
         if (playback.CurrentStreamCodec is { Length: > 0 } codec)
             sb.AppendLine($"Codec: {codec}");
-        if (DescribeStreamMetadata(playback) is { Length: > 0 } meta)
-            sb.Append(meta);
+        if (playback.CurrentStationInfo is { } info)
+        {
+            if (info.ContentType is { Length: > 0 } ct) sb.AppendLine($"Content type: {ct}");
+            if (info.MetadataInterval > 0) sb.AppendLine($"Metadata interval: {info.MetadataInterval} bytes");
+            else sb.AppendLine("Metadata interval: none (station sends no track info)");
+            if (info.Genre is { Length: > 0 } g) sb.AppendLine($"ICY genre: {g}");
+            if (info.Url is { Length: > 0 } u) sb.AppendLine($"ICY url: {u}");
+        }
         AppMessageBox.Show(sb.ToString().TrimEnd(), "Stream Information",
             MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
@@ -293,11 +326,11 @@ public partial class InternetRadioRibbonControl : RibbonStripControl
     {
         var playback = PlaybackService.Instance;
         var sb = new StringBuilder();
-        sb.AppendLine(playback.IsPlaying || playback.IsPaused
-            ? $"Now playing: {playback.CurrentTrackName}"
-            : "Nothing is playing.");
+        sb.AppendLine($"Station: {(playback.IsPlaying || playback.IsPaused ? playback.CurrentTrackName : "(nothing playing)")}");
         if (DescribeStreamMetadata(playback) is { Length: > 0 } meta)
             sb.Append(meta);
+        else
+            sb.AppendLine("Track: (station sends no metadata)");
         AppMessageBox.Show(sb.ToString().TrimEnd(), "Current Track",
             MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
