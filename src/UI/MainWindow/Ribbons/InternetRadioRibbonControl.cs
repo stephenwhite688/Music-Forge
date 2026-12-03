@@ -38,11 +38,10 @@ public partial class InternetRadioRibbonControl : RibbonStripControl
         var searchGroup = BuildSearchGroup();
         var playbackGroup = BuildPlaybackGroup();
         var favouritesGroup = BuildFavouritesGroup();
-        var informationGroup = BuildInformationGroup();
 
         // WinForms docks later-added controls closer to the edge, so add in
-        // reverse order to keep Directory leftmost and Information rightmost.
-        foreach (var group in new[] { informationGroup, favouritesGroup, playbackGroup, searchGroup, directoryGroup })
+        // reverse order to keep Directory leftmost. (Information group hidden.)
+        foreach (var group in new[] { favouritesGroup, playbackGroup, searchGroup, directoryGroup })
         {
             group.Dock = DockStyle.Left;
             group.Caption = string.Empty; // single ribbon-wide caption below
