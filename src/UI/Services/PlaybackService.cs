@@ -26,6 +26,7 @@ public sealed class PlaybackService : IDisposable
     private string? _stationName;
     private string? _stationUrl;
     private bool _stationUnavailable; // looping the "station not available" clip
+    private AudioForge.Streaming.RadioStream.OpenedRadio? _radio;
     private bool _disposed;
 
     /// <summary>Raised on the UI thread when the current track changes.</summary>
@@ -129,7 +130,7 @@ public sealed class PlaybackService : IDisposable
 
     /// <summary>Plays a live internet radio stream through the same engine/output as files.</summary>
     /// <param name="stationId">Cached Stations table Id (0 = not in directory).</param>
-    public void PlayStation(string stationName, string streamUrl, int stationId = 0)
+    public async void PlayStation(string stationName, string streamUrl, int stationId = 0)
     {
         _stationName = stationName;
         _stationUrl = streamUrl;
@@ -138,19 +139,36 @@ public sealed class PlaybackService : IDisposable
         _index = -1;
         try
         {
-            _player.PlayStream(streamUrl, nodes: MeterService.Instance.Chain());
+            // Engine-native decode first: MP3 via NLayer, AAC/AAC+/everything
+            // else via the bundled ffmpeg backend. Media Foundation is the
+            // fallback for formats neither covers.
+            var radio = await AudioForge.Streaming.RadioStream.OpenAsync(streamUrl);
+            _radio = radio;
+            Log($"STATION codec={radio.CodecName} stream-station='{radio.Info.Name}'");
+            _player.PlayAudioStream(radio.Audio, nodes: MeterService.Instance.Chain());
             if (stationId > 0)
                 new RadioRepository().RecordPlay(stationId, stationName, streamUrl);
             TrackChanged?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex)
         {
-            _stationName = null;
-            _stationUrl = null;
-            Log($"STATION PLAY FAILED {stationName} {streamUrl} err={ex.Message}");
-            // The spoken clip IS the error message - loop it until another
-            // station is chosen or playback is stopped.
-            _ = PlayUnavailableLoopAsync();
+            Log($"STATION engine-decode failed {stationName} {streamUrl} err={ex.Message} - trying Media Foundation");
+            try
+            {
+                _player.PlayStream(streamUrl, nodes: MeterService.Instance.Chain());
+                if (stationId > 0)
+                    new RadioRepository().RecordPlay(stationId, stationName, streamUrl);
+                TrackChanged?.Invoke(this, EventArgs.Empty);
+            }
+            catch (Exception ex2)
+            {
+                _stationName = null;
+                _stationUrl = null;
+                Log($"STATION PLAY FAILED {stationName} {streamUrl} err={ex2.Message}");
+                // The spoken clip IS the error message - loop it until another
+                // station is chosen or playback is stopped.
+                _ = PlayUnavailableLoopAsync();
+            }
         }
     }
 
@@ -181,7 +199,9 @@ public sealed class PlaybackService : IDisposable
                 stream = await AudioForge.Streaming.DashStream.OpenAsync(url);
             else
             {
-                _player.PlayStream(url, nodes: MeterService.Instance.Chain());
+                var radio = await AudioForge.Streaming.RadioStream.OpenAsync(url);
+                _radio = radio;
+                _player.PlayAudioStream(radio.Audio, nodes: MeterService.Instance.Chain());
                 if (!string.IsNullOrEmpty(_stationName))
                     TrackChanged?.Invoke(this, EventArgs.Empty);
                 return;
@@ -411,6 +431,8 @@ public sealed class PlaybackService : IDisposable
     private void StopInternal()
     {
         _player.Stop();
+        _radio?.Dispose();
+        _radio = null;
         _queue.Clear();
         _index = -1;
         _stationName = null;

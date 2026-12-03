@@ -9,7 +9,17 @@ namespace AudioForge.Benchmarks;
 
 public static class Program
 {
-    public static void Main(string[] args) => BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args);
+    public static void Main(string[] args)
+    {
+        if (args.Contains("--alloc-check"))
+        {
+            long bytes = GraphChainBenchmarks.MeasureChainAllocation();
+            Console.WriteLine($"Chain allocation over 1000 blocks: {bytes} bytes " +
+                $"({bytes / 1000.0:F1} B/block){(bytes == 0 ? " — PASS (zero-alloc)" : " — FAIL (audio-thread contract broken)")}");
+            return;
+        }
+        BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args);
+    }
 }
 
 /// <summary>Shared block: 512 frames stereo float (1024 samples) - typical callback size.</summary>

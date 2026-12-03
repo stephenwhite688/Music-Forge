@@ -150,7 +150,7 @@ public sealed class TimeStretchNode : AudioNode
     /// </summary>
     public float[] ProcessBlock(float[] inputInterleaved, int inputFrames)
     {
-        if (!_prepared) Prepare(new AudioFormat(SampleRate, _ch.Length, true, 32));
+        if (!_prepared) Prepare(new AudioFormat(SampleRate, Channels, true, 32));
         lock (_gate)
         {
             int ch = _ch.Length;

@@ -26,9 +26,11 @@ public class FlacCodec : AudioCodecBase
 
     /// <summary>
     /// Gets whether this codec can write audio files.
+    /// Writing uses the native libFLAC encoder (BSD-licensed, vendored
+    /// under native/win-x64).
     /// </summary>
-    public override bool CanWrite => false;
-    public override string DecoderBackend => "PureFlac (managed)";
+    public override bool CanWrite => true;
+    public override string DecoderBackend => "PureFlac (managed) decode / libFLAC 1.5 (native) encode";
     public override bool IsVerifiedDecoder => true;
 
 
@@ -64,6 +66,47 @@ public class FlacCodec : AudioCodecBase
                 () => { decoder.Dispose(); file.Dispose(); });
             return stream;
         }, cancellationToken);
+
+    /// <summary>
+    /// Writes an audio stream to FLAC (lossless) via the native libFLAC
+    /// encoder. Defaults to 24-bit output; use the overload for control.
+    /// </summary>
+    public override Task WriteAsync(string path, AudioStream stream, CancellationToken cancellationToken = default)
+        => WriteAsync(path, stream, null, 5, cancellationToken);
+
+    /// <summary>
+    /// Writes an audio stream to FLAC with explicit bit depth and libFLAC
+    /// compression level (0..8).
+    /// </summary>
+    /// <param name="bitsPerSample">FLAC bit depth: 16, 24 or 32. Null → 24.</param>
+    /// <param name="compressionLevel">libFLAC level 0 (fast) .. 8 (best).</param>
+    public async Task WriteAsync(string path, AudioStream stream,
+        int? bitsPerSample, int compressionLevel,
+        CancellationToken cancellationToken = default)
+    {
+        int bits = bitsPerSample ?? 24;
+        if (bits is not (16 or 24 or 32))
+            throw new ArgumentException("FLAC bit depth must be 16, 24 or 32.", nameof(bitsPerSample));
+
+        await Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+            using var encoder = new FlacEncoder(fs, stream.SampleRate, stream.Channels,
+                bitsPerSample: bits, compressionLevel: compressionLevel,
+                verify: true, totalSamplesEstimate: (ulong)Math.Max(0, stream.TotalFrames));
+
+            var scratch = new float[8192];
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int frames = stream.ReadFramesInto(scratch, scratch.Length / stream.Channels);
+                if (frames <= 0) break;
+                encoder.WriteFrames(scratch.AsSpan(0, frames * stream.Channels));
+            }
+            encoder.Finish();
+        }, cancellationToken);
+    }
 
     /// <summary>Decodes up to count frames of FLAC PCM into interleaved floats.</summary>
     private static int ReadFlacFrames(PureFlac.FlacStreamDecoder decoder, float[] dest, int count,

@@ -201,12 +201,14 @@ namespace AudioForge.IO
 
         private void ReadHeader()
         {
-            // Read RIFF header
+            // Read RIFF/RF64 header
             string riffHeader = Encoding.ASCII.GetString(_reader.ReadBytes(4));
-            if (riffHeader != "RIFF")
-                throw new InvalidDataException("Invalid WAV file: Missing RIFF header.");
+            bool isRf64 = riffHeader == "RF64";
+            if (riffHeader != "RIFF" && !isRf64)
+                throw new InvalidDataException("Invalid WAV file: Missing RIFF/RF64 header.");
 
-            uint fileSize = _reader.ReadUInt32();
+            _reader.ReadUInt32(); // riff size (0xFFFFFFFF for RF64)
+            long rf64DataSize = -1;
 
             string waveHeader = Encoding.ASCII.GetString(_reader.ReadBytes(4));
             if (waveHeader != "WAVE")
@@ -226,16 +228,31 @@ namespace AudioForge.IO
                     ReadFormatChunk(chunkSize);
                     foundFmt = true;
                 }
+                else if (chunkId == "ds64" && isRf64)
+                {
+                    // RF64 64-bit sizes: riffSize, dataSize, sampleCount, tableLen.
+                    _reader.ReadUInt64();          // riff size
+                    rf64DataSize = (long)_reader.ReadUInt64();
+                    _reader.ReadUInt64();          // sample count
+                    _reader.ReadUInt32();          // chunk table length
+                    // Skip any chunk-table entries + pad byte.
+                    long consumed = 28;
+                    long remain = chunkSize - consumed;
+                    if (remain > 0) _stream.Seek(remain + (remain & 1), SeekOrigin.Current);
+                    else if ((chunkSize & 1) != 0) _stream.Seek(1, SeekOrigin.Current);
+                }
                 else if (chunkId == "data")
                 {
                     _dataStartPosition = _stream.Position;
-                    _dataLength = chunkSize;
+                    _dataLength = chunkSize == 0xFFFFFFFF && isRf64 && rf64DataSize >= 0
+                        ? rf64DataSize
+                        : chunkSize;
                     foundData = true;
                 }
                 else
                 {
-                    // Skip unknown chunk
-                    _stream.Seek(chunkSize, SeekOrigin.Current);
+                    // Skip unknown chunk (chunks are padded to even sizes)
+                    _stream.Seek(chunkSize + (chunkSize & 1), SeekOrigin.Current);
                 }
             }
 
@@ -269,10 +286,11 @@ namespace AudioForge.IO
                 throw new NotSupportedException($"WAV format tag {audioFormat} not supported (PCM or IEEE float only).");
             }
 
-            // Skip any extra format data
+            // Skip any extra format data (chunk payload padded to even size)
             if (chunkSize > 16)
             {
-                _stream.Seek(chunkSize - 16, SeekOrigin.Current);
+                long extra = chunkSize - 16;
+                _stream.Seek(extra + (extra & 1), SeekOrigin.Current);
             }
         }
 

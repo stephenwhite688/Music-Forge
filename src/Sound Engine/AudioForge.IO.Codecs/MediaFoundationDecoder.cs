@@ -13,7 +13,7 @@ namespace AudioForge.IO.Codecs;
 /// IEEE float32 PCM, so the AudioStream reads decoded frames on demand rather
 /// than buffering the entire file in memory.
 /// </summary>
-internal static class MediaFoundationDecoder
+public static class MediaFoundationDecoder
 {
     public static AudioStream Decode(string path, CancellationToken cancellationToken)
     {

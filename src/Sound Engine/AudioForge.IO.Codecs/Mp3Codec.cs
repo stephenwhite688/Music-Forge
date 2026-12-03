@@ -9,7 +9,8 @@ namespace AudioForge.IO.Codecs;
 
 /// <summary>
 /// Codec implementation for reading MP3 (MPEG-1/2 Audio Layer III) files (.mp3).
-/// Decoding is performed through NAudio's AudioFileReader (Media Foundation on Windows).
+/// Decoding is performed by NLayer (pure managed); Media Foundation is the
+/// fallback for files NLayer cannot parse.
 /// </summary>
 public class Mp3Codec : AudioCodecBase
 {
@@ -28,8 +29,8 @@ public class Mp3Codec : AudioCodecBase
     /// LAME (libmp3lame, LGPL) through NAudio.Lame.
     /// </summary>
     public override bool CanWrite => true;
-    public override string DecoderBackend => "Media Foundation (OS decoder)";
-    public override bool IsVerifiedDecoder => false;
+    public override string DecoderBackend => "NLayer (managed)";
+    public override bool IsVerifiedDecoder => true;
 
     /// <summary>
     /// Writes an audio stream as MP3 via LAME (default 128kbps ABR).
@@ -47,6 +48,17 @@ public class Mp3Codec : AudioCodecBase
     /// <param name="path">Path to the MP3 audio file.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The decoded audio stream.</returns>
-    public override Task<AudioStream?> ReadAsync(string path, CancellationToken cancellationToken = default) =>
-        Task.Run(() => MediaFoundationDecoder.Decode(path, cancellationToken), cancellationToken);
+    public override async Task<AudioStream?> ReadAsync(string path, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await Task.Run(() => NLayerDecoder.Decode(path, cancellationToken), cancellationToken);
+        }
+        catch
+        {
+            // NLayer can't parse every real-world file (broken VBR headers,
+            // exotic MPEG variants) - fall back to the OS decoder.
+            return await Task.Run(() => MediaFoundationDecoder.Decode(path, cancellationToken), cancellationToken);
+        }
+    }
 }

@@ -4,7 +4,6 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Platforms>x64</Platforms>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <RootNamespace>AudioForge.Core</RootNamespace>
     <AssemblyName>AudioForge.Core</AssemblyName>
