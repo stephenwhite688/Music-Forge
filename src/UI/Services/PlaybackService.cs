@@ -159,7 +159,7 @@ public sealed class PlaybackService : IDisposable
         _metaSignature = null;
         _streamCodec = null;
         _stationLogoUrl = null;
-        _radio?.Dispose();
+        var previousRadio = _radio; // disposed only after the new stream is playing
         _radio = null;
         try
         {
@@ -173,12 +173,14 @@ public sealed class PlaybackService : IDisposable
             radio.MetadataChanged += OnRadioMetadata;
             Log($"STATION codec={radio.CodecName} stream-station='{radio.Info.Name}'");
             _player.PlayAudioStream(radio.Audio, nodes: MeterService.Instance.Chain());
+            previousRadio?.Dispose(); // safe now - player owns the new stream
             if (stationId > 0)
                 new RadioRepository().RecordPlay(stationId, stationName, streamUrl);
             TrackChanged?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex)
         {
+            previousRadio?.Dispose(); // old station is done either way now
             Log($"STATION engine-decode failed {stationName} {streamUrl} err={ex.Message} - trying Media Foundation");
             try
             {
@@ -221,6 +223,8 @@ public sealed class PlaybackService : IDisposable
         _metaSignature = null;
         _streamCodec = null;
         _stationLogoUrl = null;
+        var previousRadio = _radio;
+        _radio = null;
         try
         {
             var path = new Uri(url).AbsolutePath;
@@ -237,15 +241,18 @@ public sealed class PlaybackService : IDisposable
                 _stationLogoUrl = new RadioRepository().GetStationLogoUrl(0, url);
                 radio.MetadataChanged += OnRadioMetadata;
                 _player.PlayAudioStream(radio.Audio, nodes: MeterService.Instance.Chain());
+                previousRadio?.Dispose();
                 if (!string.IsNullOrEmpty(_stationName))
                     TrackChanged?.Invoke(this, EventArgs.Empty);
                 return;
             }
             _player.PlayAudioStream(stream, MeterService.Instance.Chain());
+            previousRadio?.Dispose();
             TrackChanged?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex)
         {
+            previousRadio?.Dispose();
             _stationName = null;
             _stationUrl = null;
             Log($"STREAM PLAY FAILED {url} err={ex.Message}");

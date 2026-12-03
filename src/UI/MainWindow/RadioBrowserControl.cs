@@ -62,8 +62,7 @@ public sealed class RadioBrowserControl : UserControl
         _stations.Columns.Add("Codec", 70);
         _stations.Columns.Add("Bitrate", 70, HorizontalAlignment.Right);
         _stations.Columns.Add("Votes", 70, HorizontalAlignment.Right);
-        _stations.ItemActivate += Stations_ItemActivate;
-        _stations.MouseDoubleClick += Stations_ItemActivate;
+        _stations.ItemActivate += Stations_ItemActivate; // covers double-click + Enter
         _stations.ContextMenuStrip = _stationMenu;
         _stations.MouseDown += Stations_MouseDown;
 
