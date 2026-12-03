@@ -1,5 +1,5 @@
 $ErrorActionPreference = "Stop"
-$specDir = "H:\Audio forge with helix sound engine using winforms\Specs"
+$specDir = "H:\MusicForge\Specs"
 New-Item -ItemType Directory -Force -Path $specDir | Out-Null
 $outPath = Join-Path $specDir "Sound Engine Specs.docx"
 

@@ -1,4 +1,4 @@
-$sourcePath = "H:\Audio forge with helix sound engine using winforms"
+$sourcePath = "H:\MusicForge"
 $targetDir  = "$sourcePath\Full tree text files"
 $targetFile = "$targetDir\full tree.txt"
 

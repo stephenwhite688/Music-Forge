@@ -193,7 +193,7 @@ Version|Full-colour icon of a price tag with a version number - shows version in
 Panel|Full-colour icon of three horizontal sliders with a small gear - opens the group settings panel
 "@
 
-$outPath = "H:\Audio forge with helix sound engine using winforms\Full colour button icon specs\$OutName"
+$outPath = "H:\MusicForge\Full colour button icon specs\$OutName"
 
 $word = New-Object -ComObject Word.Application
 $word.Visible = $false

@@ -1,5 +1,5 @@
 $ErrorActionPreference = "Stop"
-$root = "H:\Audio forge with helix sound engine using winforms"
+$root = "H:\MusicForge"
 $slnPath = Join-Path $root "AudioForge.sln"
 $engineDir = Join-Path $root "src\Sound Engine"
 
