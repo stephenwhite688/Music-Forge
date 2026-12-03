@@ -29,5 +29,10 @@
       <Link>libFLAC.dll</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- Vendored FAAD2 2.11.4 (GPL-2.0, Nero AG) - in-process AAC/HE-AAC decode -->
+    <None Include="native\win-x64\libfaad-2.dll">
+      <Link>libfaad-2.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 </Project>

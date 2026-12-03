@@ -26,8 +26,8 @@ public class AacCodec : AudioCodecBase
     /// is supported (AAC-LC via Media Foundation SinkWriter).
     /// </summary>
     public override bool CanWrite => true;
-    public override string DecoderBackend => "Media Foundation (OS decoder)";
-    public override bool IsVerifiedDecoder => false;
+    public override string DecoderBackend => "FAAD2 in-process (ADTS) / Media Foundation (M4A, fallback)";
+    public override bool IsVerifiedDecoder => true;
 
     /// <summary>
     /// Writes an audio stream as AAC-LC in an MPEG-4 container (.m4a/.mp4).
@@ -48,6 +48,24 @@ public class AacCodec : AudioCodecBase
     /// <param name="path">Path to the AAC audio file.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The decoded audio stream.</returns>
-    public override Task<AudioStream?> ReadAsync(string path, CancellationToken cancellationToken = default) =>
-        Task.Run(() => MediaFoundationDecoder.Decode(path, cancellationToken), cancellationToken);
+    public override async Task<AudioStream?> ReadAsync(string path, CancellationToken cancellationToken = default)
+    {
+        // ADTS-framed AAC (.aac/.adts) decodes in-process through FAAD2 -
+        // covers AAC-LC, HE-AAC (AAC+) and HE-AACv2. Falls back to Media
+        // Foundation when libfaad-2.dll is absent or the file isn't ADTS.
+        string ext = Path.GetExtension(path).ToLowerInvariant();
+        if (ext is ".aac" or ".adts")
+        {
+            try
+            {
+                var faad = Faad2Decoder.DecodeFile(path);
+                if (faad != null) return faad;
+            }
+            catch (Faad2Decoder.FaadUnavailableException)
+            {
+                // No native decoder - Media Foundation below.
+            }
+        }
+        return await Task.Run(() => MediaFoundationDecoder.Decode(path, cancellationToken), cancellationToken);
+    }
 }

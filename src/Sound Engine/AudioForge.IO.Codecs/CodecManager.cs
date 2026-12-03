@@ -76,12 +76,34 @@ public static class CodecManager
     }
 
     /// <summary>
-    /// Decodes compressed audio from a stream using Media Foundation.
+    /// Decodes compressed audio from a stream. ADTS AAC payloads decode
+    /// in-process through FAAD2; everything else uses Media Foundation.
     /// The stream must be seekable. Used for in-memory payloads such as
     /// HLS segments where no file path exists.
     /// </summary>
     public static AudioStream DecodeStream(Stream stream)
-        => MediaFoundationDecoder.DecodeStream(stream);
+    {
+        if (stream.CanSeek)
+        {
+            long pos = stream.Position;
+            var head = new byte[4096];
+            int n = stream.Read(head, 0, head.Length);
+            stream.Position = pos;
+            // ADTS sync: 12-bit 0xFFF, layer bits zero.
+            if (n >= 2 && head[0] == 0xFF && (head[1] & 0xF6) == 0xF0)
+            {
+                try
+                {
+                    return Faad2Decoder.DecodeStream(stream);
+                }
+                catch (Faad2Decoder.FaadUnavailableException)
+                {
+                    // libfaad-2.dll absent - Media Foundation below.
+                }
+            }
+        }
+        return MediaFoundationDecoder.DecodeStream(stream);
+    }
 
     /// <summary>
     /// Reads an audio file asynchronously using the appropriate codec for its extension.

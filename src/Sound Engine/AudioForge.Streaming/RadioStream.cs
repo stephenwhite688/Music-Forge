@@ -10,8 +10,8 @@ namespace AudioForge.Streaming;
 /// metadata support, sniffs the payload format, and returns a pull-based
 /// decoded <see cref="AudioStream"/> for <c>RealtimePlayer.PlayAudioStream</c>.
 ///
-/// Supported payloads: MP3 (NLayer), AAC/ADTS and Ogg (Media Foundation
-/// fallback until engine-native AAC/Opus decoders land).
+/// Supported payloads: MP3 (NLayer), AAC/ADTS incl. HE-AAC (FAAD2
+/// in-process), Ogg/FLAC/other (ffmpeg backend, Media Foundation last resort).
 /// </summary>
 public static class RadioStream
 {
@@ -52,35 +52,23 @@ public static class RadioStream
                     audio = NLayerDecoder.DecodeStream(peekable);
                     codecName = codec.ToString();
                     break;
-                default:
-                    // AAC/HE-AAC, Ogg, FLAC and anything else: prefer the
-                    // ffmpeg backend (engine-bundled native decoder) which
-                    // handles ICY metadata and every container itself.
-                    // The sniffed connection is released - ffmpeg opens its own.
-                    conn.Dispose();
+                case PayloadCodec.AacAdts:
+                    // In-process FAAD2 decode - AAC-LC, HE-AAC (AAC+) and
+                    // HE-AACv2. Falls back to ffmpeg when the native lib is
+                    // absent or rejects the stream.
                     try
                     {
-                        audio = await FfmpegStream.OpenAsync(url, ct).ConfigureAwait(false);
-                        codecName = $"{codec}+ffmpeg";
+                        audio = Faad2Decoder.DecodeStream(peekable);
+                        codecName = "AacAdts+faad2";
+                        break;
                     }
-                    catch (FileNotFoundException)
+                    catch
                     {
-                        // No ffmpeg available - last resort OS decoder on the
-                        // (already ICY-stripped) sniffed stream. Reconnect not
-                        // possible here, so reopen the URL fresh.
-                        var conn2 = await IcyStream.OpenAsync(url, ct).ConfigureAwait(false);
-                        try
-                        {
-                            audio = MediaFoundationDecoder.DecodeStream(conn2.Data);
-                            codecName = codec.ToString();
-                            conn = conn2;
-                        }
-                        catch
-                        {
-                            conn2.Dispose();
-                            throw;
-                        }
+                        (audio, codecName) = await OpenFallbackAsync().ConfigureAwait(false);
+                        break;
                     }
+                default:
+                    (audio, codecName) = await OpenFallbackAsync().ConfigureAwait(false);
                     break;
             }
 
@@ -91,6 +79,33 @@ public static class RadioStream
                 Connection = conn,
                 CodecName = codecName,
             };
+
+            // ffmpeg backend (handles every container + ICY itself), with
+            // Media Foundation as last resort when ffmpeg.exe is absent.
+            async Task<(AudioStream Audio, string Name)> OpenFallbackAsync()
+            {
+                conn.Dispose();
+                try
+                {
+                    var a = await FfmpegStream.OpenAsync(url, ct).ConfigureAwait(false);
+                    return (a, $"{codec}+ffmpeg");
+                }
+                catch (FileNotFoundException)
+                {
+                    var conn2 = await IcyStream.OpenAsync(url, ct).ConfigureAwait(false);
+                    try
+                    {
+                        var a = MediaFoundationDecoder.DecodeStream(conn2.Data);
+                        conn = conn2;
+                        return (a, codec.ToString());
+                    }
+                    catch
+                    {
+                        conn2.Dispose();
+                        throw;
+                    }
+                }
+            }
         }
         catch
         {

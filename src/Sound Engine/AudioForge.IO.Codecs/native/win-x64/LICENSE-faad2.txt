@@ -1,0 +1,18 @@
+FAAD2 - Freeware Advanced Audio (AAC) Decoder including SBR decoding
+Version 2.11.4 (knik0/faad2 win64 release binaries)
+
+Copyright (C) 2003-2005 M. Bakker, Nero AG, http://www.nero.com
+
+This library is licensed under the GNU General Public License version 2
+(or later, at your option) as published by the Free Software Foundation.
+See https://www.gnu.org/licenses/gpl-2.0.html for the full license text.
+
+The "appropriate copyright message" required by section 2c of the GPLv2
+reads: "Code from FAAD2 is copyright (c) Nero AG, www.nero.com"
+
+Any non-GPL usage of this software or parts of this software is strictly
+forbidden. Commercial non-GPL licensing is possible; contact Nero AG
+through Mpeg4AAClicense@nero.com.
+
+Bundled binary: libfaad-2.dll built from knik0/faad2 tag 2.11.4.
+Source: https://github.com/knik0/faad2
