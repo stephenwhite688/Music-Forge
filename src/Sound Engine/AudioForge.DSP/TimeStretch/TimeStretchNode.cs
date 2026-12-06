@@ -87,9 +87,9 @@ public sealed class TimeStretchNode : AudioNode
 
     public override IReadOnlyList<AudioParameterInfo> GetParameterInfo() => new[]
     {
-        new AudioParameterInfo("time.stretch", 0.25f, 4f, 1f, "x"),
-        new AudioParameterInfo("pitch.factor", 0.25f, 4f, 1f, "x"),
-        new AudioParameterInfo("pitch.semitones", -12f, 12f, 0f, "st"),
+        new AudioParameterInfo("time.stretch", 0.125f, 8f, 1f, "x"),
+        new AudioParameterInfo("pitch.factor", 0.125f, 8f, 1f, "x"),
+        new AudioParameterInfo("pitch.semitones", -36f, 36f, 0f, "st"),
     };
 
     public override bool TryGetParameter(string name, out float value)
@@ -107,10 +107,10 @@ public sealed class TimeStretchNode : AudioNode
     {
         switch (name)
         {
-            case "time.stretch": _stretch = Math.Clamp(value, 0.25f, 4f); return true;
-            case "pitch.factor": _pitchFactor = Math.Clamp(value, 0.25f, 4f); return true;
+            case "time.stretch": _stretch = Math.Clamp(value, 0.125f, 8f); return true;
+            case "pitch.factor": _pitchFactor = Math.Clamp(value, 0.125f, 8f); return true;
             case "pitch.semitones":
-                _pitchFactor = Math.Clamp(MathF.Pow(2f, Math.Clamp(value, -12f, 12f) / 12f), 0.25f, 4f);
+                _pitchFactor = Math.Clamp(MathF.Pow(2f, Math.Clamp(value, -36f, 36f) / 12f), 0.125f, 8f);
                 return true;
             default: return false;
         }
@@ -158,7 +158,10 @@ public sealed class TimeStretchNode : AudioNode
                 for (int c = 0; c < ch; c++)
                     Push(_ch[c], inputInterleaved[f * ch + c]);
 
-            int capFrames = (int)(inputFrames * _stretch) + FrameSize * 4;
+            // Cap at inputFrames*stretch: the node self-limits to queued input,
+            // and Flush() drains the tail. A larger pad would over-produce on
+            // every streaming push (the pad is per-call, not one-time).
+            int capFrames = Math.Max(16, (int)Math.Ceiling(inputFrames * _stretch));
             var output = new float[Math.Max(16, capFrames) * ch];
             int produced = SynthesizeInto(output, capFrames);
             if (produced == capFrames) return output;

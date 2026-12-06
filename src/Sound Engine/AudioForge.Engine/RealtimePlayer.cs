@@ -40,11 +40,54 @@ public sealed class RealtimePlayer : IDisposable
     private bool _resampleFlushed;
     private bool _disposed;
 
+    // ---- playback rate / metering ----
+    private volatile float _playbackRate = 1f;
+    private volatile bool _pitchPreserve;
+    private float _appliedVarispeed = 1f;      // rate the resampler was built for
+    private AudioForge.DSP.TimeStretchNode? _rateShaper;
+    private bool _shaperFlushed;
+    private float _shaperStretch = 1f;
+
     /// <summary>Raised on the feed thread when playback reaches end of stream.</summary>
     public event EventHandler? PlaybackCompleted;
 
     /// <summary>Raised on the feed thread on fatal playback errors.</summary>
     public event EventHandler<Exception>? PlaybackError;
+
+    /// <summary>
+    /// Playback speed multiplier (default 1). Range 0.05–8.
+    /// With <see cref="PitchPreserve"/> = true the effective range is
+    /// 0.25–4 (WSOLA limits); outside that the rate is clamped.
+    /// Changes take effect within one feed block.
+    /// </summary>
+    public float PlaybackRate
+    {
+        get => _playbackRate;
+        set => _playbackRate = Math.Clamp(value, 0.05f, 8f);
+    }
+
+    /// <summary>
+    /// When true, <see cref="PlaybackRate"/> changes speed without changing
+    /// pitch (WSOLA time-stretch in the feed path). When false, rate changes
+    /// pitch like a tape deck (varispeed resample) — the classic shuttle feel.
+    /// </summary>
+    public bool PitchPreserve
+    {
+        get => _pitchPreserve;
+        set => _pitchPreserve = value;
+    }
+
+    /// <summary>Raised on the feed thread (~every output block) with the
+    /// peak level of what was just written to the device, in dBFS
+    /// (−120 = silence). For level meters / dosimeters.</summary>
+    public event Action<float>? OutputLevelDb;
+
+    /// <summary>Most recent output level in dBFS (−120 = silence).</summary>
+    public float LastOutputLevelDb { get; private set; } = -120f;
+
+    /// <summary>Effective rate after PitchPreserve clamping.</summary>
+    private float EffectiveRate =>
+        _pitchPreserve ? Math.Clamp(_playbackRate, 0.25f, 4f) : _playbackRate;
 
     /// <summary>True while a file is loaded and the device is running.</summary>
     public bool IsPlaying { get; private set; }
@@ -90,6 +133,8 @@ public sealed class RealtimePlayer : IDisposable
         long frame = (long)(position.TotalSeconds * _sampleRate);
         if (!s.TrySeek(frame)) return false;
         _framesWritten = frame;
+        _rateShaper?.Reset();
+        _shaperFlushed = false;
         return true;
     }
 
@@ -186,6 +231,9 @@ public sealed class RealtimePlayer : IDisposable
         _framesWritten = 0;
         _stopRequested = false;
         _paused = false;
+        _appliedVarispeed = 1f;
+        _rateShaper = null;
+        _shaperFlushed = false;
         int id = ++_playbackId;
 
         SetupResampler(blockFrames);
@@ -229,6 +277,9 @@ public sealed class RealtimePlayer : IDisposable
         _framesWritten = 0;
         _stopRequested = false;
         _paused = false;
+        _appliedVarispeed = 1f;
+        _rateShaper = null;
+        _shaperFlushed = false;
         int id = ++_playbackId;
 
         SetupResampler(blockFrames);
@@ -278,10 +329,16 @@ public sealed class RealtimePlayer : IDisposable
     /// resampler when the source rate differs. The device is always fed at
     /// <see cref="_deviceRate"/>; nodes still run at source rate.
     /// </summary>
-    private void SetupResampler(int blockFrames)
+    private void SetupResampler(int blockFrames) => SetupResamplerAtRate(1f, blockFrames);
+
+    /// <summary>Builds the src→device resampler. <paramref name="varispeed"/>
+    /// scales the effective input rate (pitch-changing shuttle); 1 = normal.</summary>
+    private void SetupResamplerAtRate(float varispeed, int blockFrames)
     {
+        double inRate = _sampleRate * varispeed;
         _deviceRate = _device.GetOutputSampleRate(_sampleRate);
-        if (_deviceRate == _sampleRate)
+        int inRateInt = Math.Max(1, (int)Math.Round(inRate));
+        if (inRateInt == _deviceRate)
         {
             _resampler = null;
             _resampleOut = null;
@@ -289,8 +346,9 @@ public sealed class RealtimePlayer : IDisposable
         }
         else
         {
-            _resampler = new AudioForge.DSP.Resampler(_sampleRate, _deviceRate, _channels);
-            _resampleOutCapacity = (int)Math.Ceiling(blockFrames * (double)_deviceRate / _sampleRate) + 64;
+            _resampler = new AudioForge.DSP.Resampler(inRateInt, _deviceRate, _channels);
+            _resampleOutCapacity = (int)Math.Ceiling(
+                blockFrames * 8.0 * _deviceRate / inRate) + 64;
             _resampleOut = new float[_resampleOutCapacity * _channels];
         }
         _resampleFlushed = false;
@@ -300,10 +358,11 @@ public sealed class RealtimePlayer : IDisposable
     {
         try
         {
-            // Realtime-safe: buffers allocated once, sized to a full block.
-            // The only resize happens on the final partial block at EOS.
-            var buffer = new float[blockFrames * ch];
-            var byteScratch = reader is not null ? new byte[blockFrames * reader.WaveFormat.BlockAlign] : null;
+            // Realtime-safe: buffers allocated once. Sized for the fastest
+            // supported rate so a pitch-preserved shuttle block always fits.
+            int maxInFrames = (int)Math.Ceiling(blockFrames * 8.0);
+            var buffer = new float[maxInFrames * ch];
+            var byteScratch = reader is not null ? new byte[maxInFrames * reader.WaveFormat.BlockAlign] : null;
             long lastDeviceCheck = Environment.TickCount64;
             while (!_stopRequested && id == _playbackId)
             {
@@ -345,6 +404,58 @@ public sealed class RealtimePlayer : IDisposable
                     continue;
                 }
 
+                float rate = EffectiveRate;
+                bool preserve = _pitchPreserve && Math.Abs(rate - 1f) > 1e-4f;
+
+                if (preserve)
+                {
+                    // Pitch-preserved shuttle: consume blockFrames*rate source
+                    // frames, WSOLA-stretch back to ~blockFrames output frames.
+                    EnsureRateShaper(rate);
+                    int inFrames = Math.Max(1, (int)Math.Round(blockFrames * rate));
+                    int pframes = reader is not null
+                        ? ReadStreamFrames(reader, ch, buffer, inFrames, byteScratch!)
+                        : ReadFramesInto(file!, buffer, inFrames);
+
+                    if (pframes == 0)
+                    {
+                        if (!_shaperFlushed)
+                        {
+                            _shaperFlushed = true;
+                            var tail = _rateShaper?.Flush();
+                            if (tail is { Length: > 0 })
+                            {
+                                WriteProduced(tail, ch);
+                                continue;
+                            }
+                        }
+                        if (_resampler is null || _resampleFlushed || reader is not null) break;
+                        int pf = _resampler.Flush(_resampleOut!, _resampleOutCapacity);
+                        if (pf == 0) { _resampleFlushed = true; break; }
+                        _device.Write(_resampleOut!, pf * ch);
+                        MeterWrite(_resampleOut!.AsSpan(0, pf * ch));
+                        continue;
+                    }
+
+                    var pind = buffer.AsSpan(0, pframes * ch);
+                    foreach (var node in _nodes)
+                        node.Process(pind);
+                    var produced = _rateShaper!.ProcessBlock(buffer, pframes);
+                    WriteProduced(produced, ch);
+                    _framesWritten += pframes;
+                    continue;
+                }
+
+                // Normal / varispeed path: rebuild the resampler if the
+                // pitch-changing rate moved.
+                _rateShaper = null;
+                _shaperFlushed = false;
+                if (!MathF.Equals(rate, _appliedVarispeed))
+                {
+                    _appliedVarispeed = rate;
+                    SetupResamplerAtRate(rate, blockFrames);
+                }
+
                 int frames = reader is not null
                     ? ReadStreamFrames(reader, ch, buffer, blockFrames, byteScratch!)
                     : ReadFramesInto(file!, buffer, blockFrames);
@@ -357,6 +468,7 @@ public sealed class RealtimePlayer : IDisposable
                     int flushed = _resampler.Flush(_resampleOut!, _resampleOutCapacity);
                     if (flushed == 0) { _resampleFlushed = true; break; }
                     _device.Write(_resampleOut!, flushed * ch);
+                    MeterWrite(_resampleOut!.AsSpan(0, flushed * ch));
                     continue;
                 }
 
@@ -370,12 +482,16 @@ public sealed class RealtimePlayer : IDisposable
                 if (_resampler is null)
                 {
                     _device.Write(buffer, validSamples);
+                    MeterWrite(buffer.AsSpan(0, validSamples));
                 }
                 else
                 {
                     int outFrames = _resampler.ProcessBlock(buffer, frames, _resampleOut!, _resampleOutCapacity);
                     if (outFrames > 0)
+                    {
                         _device.Write(_resampleOut!, outFrames * ch);
+                        MeterWrite(_resampleOut!.AsSpan(0, outFrames * ch));
+                    }
                 }
                 _framesWritten += frames;
             }
@@ -403,6 +519,65 @@ public sealed class RealtimePlayer : IDisposable
             try { _device.Stop(); } catch { }
             PlaybackError?.Invoke(this, ex);
         }
+    }
+
+    /// <summary>Lazily creates/updates the WSOLA rate shaper for
+    /// pitch-preserved playback. A rate change resets the shaper so the new
+    /// stretch applies cleanly (small discontinuity, like a tape deck).</summary>
+    private void EnsureRateShaper(float rate)
+    {
+        float stretch = 1f / rate;
+        if (_rateShaper is null)
+        {
+            _rateShaper = new AudioForge.DSP.TimeStretchNode(_sampleRate, _channels);
+            _rateShaper.Prepare(new AudioFormat(_sampleRate, _channels, isFloat: true, bitsPerSample: 32));
+            _rateShaper.TrySetParameter("time.stretch", stretch);
+            _rateShaper.TrySetParameter("pitch.factor", 1f);
+            _shaperStretch = stretch;
+            _shaperFlushed = false;
+        }
+        else if (Math.Abs(stretch - _shaperStretch) > 1e-4f)
+        {
+            _rateShaper.TrySetParameter("time.stretch", stretch);
+            _rateShaper.Reset();
+            _shaperStretch = stretch;
+            _shaperFlushed = false;
+        }
+    }
+
+    /// <summary>Routes shaper output (source-rate interleaved) through the
+    /// resampler (if any) to the device, and meters what was written.</summary>
+    private void WriteProduced(float[] produced, int ch)
+    {
+        int pFrames = produced.Length / ch;
+        if (_resampler is null)
+        {
+            _device.Write(produced, produced.Length);
+            MeterWrite(produced.AsSpan(0, produced.Length));
+        }
+        else
+        {
+            int outFrames = _resampler.ProcessBlock(produced, pFrames, _resampleOut!, _resampleOutCapacity);
+            if (outFrames > 0)
+            {
+                _device.Write(_resampleOut!, outFrames * ch);
+                MeterWrite(_resampleOut!.AsSpan(0, outFrames * ch));
+            }
+        }
+    }
+
+    /// <summary>Peak-level meter on the exact samples written to the device.</summary>
+    private void MeterWrite(ReadOnlySpan<float> samples)
+    {
+        float peak = 0f;
+        for (int i = 0; i < samples.Length; i++)
+        {
+            float a = MathF.Abs(samples[i]);
+            if (a > peak) peak = a;
+        }
+        float db = peak > 1e-6f ? 20f * MathF.Log10(peak) : -120f;
+        LastOutputLevelDb = db;
+        OutputLevelDb?.Invoke(db);
     }
 
     private static int ReadFramesInto(AudioStream stream, float[] buffer, int frames)
