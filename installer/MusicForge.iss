@@ -10,7 +10,7 @@
 ; Output: installer\Output\MusicForge-Setup.exe
 
 #define AppName      "MusicForge"
-#define AppVersion   "1.1.0"
+#define AppVersion   "1.1.1"
 #define AppPublisher "MusicForge"
 #define AppComments  "Music player with 31-band EQ, visualisers, internet radio and network speaker output"
 #define AppExeName   "MusicForge.exe"
@@ -43,7 +43,7 @@ UninstallDisplayIcon={app}\{#AppExeName}
 SetupIconFile=Wizard\Setup.ico
 WizardImageFile=Wizard\Wizard.bmp
 WizardSmallImageFile=Wizard\Small.bmp
-VersionInfoVersion=1.1.0.0
+VersionInfoVersion=1.1.1.0
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}

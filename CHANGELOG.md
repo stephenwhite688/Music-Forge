@@ -3,6 +3,14 @@
 All notable changes to MusicForge are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.1] - 2026-12-03
+
+### Changed
+- SoundEngine sync: RealtimePlayer playback-rate control (pitch-preserved
+  WSOLA shuttle + varispeed), output-level metering, TimeStretchNode
+  streaming fix and extended range — groundwork for transport features,
+  no user-facing MusicForge changes yet
+
 ## [1.1.0] - 2026-12-03
 
 ### Added
