@@ -18,6 +18,10 @@ public partial class MainForm : Form
     public MainForm()
     {
         InitializeComponent();
+        // floor so ribbons + transport stay usable when the window is
+        // dragged small — the dock layout itself scales, this just stops
+        // it collapsing to an unusable sliver
+        MinimumSize = new Size(760, 520);
         AttachTabContents();
         LoadApplicationIcon();
         SelectStartupTab();
